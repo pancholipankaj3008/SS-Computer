@@ -25,22 +25,19 @@ import {
   adminRouter as inquiryAdmin
 } from './routes/inquiries.js';
 
-// Required environment variables
-for (const key of ['MONGO_URI', 'JWT_SECRET']) {
-  if (!process.env[key]) {
-    console.error(`Missing ${key} in server/.env`);
-    process.exit(1);
-  }
-}
-
 const app = express();
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 // Allowed frontend origins
-const allowedOrigins = (process.env.CLIENT_URL || '')
+const configuredOrigins = (process.env.CLIENT_URL || '')
   .split(',')
   .map(origin => origin.trim())
   .filter(Boolean);
+const vercelOrigins = ['VERCEL_URL', 'VERCEL_BRANCH_URL', 'VERCEL_PROJECT_PRODUCTION_URL']
+  .map((key) => process.env[key])
+  .filter(Boolean)
+  .map((host) => `https://${host}`);
+const allowedOrigins = [...new Set([...configuredOrigins, ...vercelOrigins])];
 
 const corsOptions = {
   origin: (origin, callback) => {
@@ -108,17 +105,29 @@ if (fs.existsSync(dist)) {
 app.use(notFound);
 app.use(errorHandler);
 
-// Start server
-const port = process.env.PORT || 5000;
+export default app;
 
-connectDB()
-  .then(() => {
-    app.listen(port, () => {
-      console.log(`API running on port ${port}`);
-      console.log('Allowed frontend origins:', allowedOrigins);
+// Start the local server only when this file is run directly.
+const isDirectRun = process.argv[1] && path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+
+if (isDirectRun) {
+  for (const key of ['MONGO_URI', 'JWT_SECRET']) {
+    if (!process.env[key]) {
+      console.error(`Missing ${key} in server/.env`);
+      process.exit(1);
+    }
+  }
+
+  const port = process.env.PORT || 5000;
+  connectDB()
+    .then(() => {
+      app.listen(port, () => {
+        console.log(`API running on port ${port}`);
+        console.log('Allowed frontend origins:', allowedOrigins);
+      });
+    })
+    .catch((error) => {
+      console.error('MongoDB connection failed:', error.message);
+      process.exit(1);
     });
-  })
-  .catch((error) => {
-    console.error('MongoDB connection failed:', error.message);
-    process.exit(1);
-  });
+}
